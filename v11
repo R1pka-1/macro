@@ -1,0 +1,775 @@
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local CAS = game:GetService("ContextActionService")
+
+print("[R1pka Macro] V10 Loaded")
+
+local pg = game:GetService("CoreGui")
+for _, name in ipairs({"R1pkaMacroUI", "R1pkaColorPicker", "R1pkaMiniUI"}) do
+    local old = pg:FindFirstChild(name)
+    if old then old:Destroy() end
+end
+
+local C_BG = Color3.fromRGB(12, 12, 16)
+local C_CARD = Color3.fromRGB(18, 18, 24)
+local C_FIELD = Color3.fromRGB(26, 26, 34)
+local C_TEXT = Color3.fromRGB(240, 240, 245)
+local C_MUTED = Color3.fromRGB(130, 135, 150)
+local C_ACCENT = Color3.fromRGB(100, 120, 255)
+local C_GREEN = Color3.fromRGB(80, 220, 120)
+local C_RED = Color3.fromRGB(255, 80, 100)
+
+local ACCENT_COLORS = {
+    { name = "Blue", color = Color3.fromRGB(100, 120, 255) },
+    { name = "Purple", color = Color3.fromRGB(160, 100, 255) },
+    { name = "Pink", color = Color3.fromRGB(255, 100, 180) },
+    { name = "Red", color = Color3.fromRGB(255, 80, 100) },
+    { name = "Orange", color = Color3.fromRGB(255, 150, 60) },
+    { name = "Yellow", color = Color3.fromRGB(255, 220, 80) },
+    { name = "Green", color = Color3.fromRGB(80, 220, 120) },
+    { name = "Teal", color = Color3.fromRGB(60, 200, 200) },
+    { name = "Cyan", color = Color3.fromRGB(80, 200, 255) },
+    { name = "Indigo", color = Color3.fromRGB(80, 80, 200) },
+    { name = "Lime", color = Color3.fromRGB(160, 240, 80) },
+    { name = "Gold", color = Color3.fromRGB(220, 180, 60) },
+}
+local currentAccent = 1
+
+local function new(class, props, parent)
+    local i = Instance.new(class)
+    for k, v in pairs(props) do i[k] = v end
+    if parent then i.Parent = parent end
+    return i
+end
+local Services = setmetatable({}, {
+    __index = function(self, name)
+        local s = game:GetService(name)
+        rawset(self, name, s)
+        return s
+    end
+})
+
+local unpack_ = table.unpack or unpack
+local pack_ = table.pack or function(...) return { n = select('#', ...), ... } end
+
+local function type_of_safe(v)
+    if typeof then local ok, r = pcall(typeof, v); if ok then return r end end
+    return type(v)
+end
+
+local function is_buffer(v)
+    if v == nil then return false end
+    if type_of_safe(v) == 'buffer' then return true end
+    if buffer and buffer.len then local ok, l = pcall(buffer.len, v); return ok and type(l) == 'number' end
+    return false
+end
+
+local function read_box(v)
+    if type(v) ~= 'table' then return v, nil, false end
+    local s4 = rawget(v, 4)
+    if s4 ~= nil then return s4, 4, true end
+    for k, it in pairs(v) do if it ~= nil then return it, k, true end end
+    return nil, 4, true
+end
+
+local function get_upvalues(fn)
+    if type(fn) ~= 'function' then return {} end
+    if getupvalues then local ok, r = pcall(getupvalues, fn); if ok then return r end end
+    if debug and debug.getupvalues then local ok, r = pcall(debug.getupvalues, fn); if ok then return r end end
+    local out = {}
+    local gu = getupvalue or (debug and debug.getupvalue)
+    if not gu then return out end
+    for i = 1, 64 do
+        local p = pack_(pcall(gu, fn, i))
+        if p[1] then
+            if p.n - 1 >= 2 and p[2] ~= nil then out[i] = p[3]
+            elseif p.n - 1 == 1 and p[2] ~= nil then out[i] = p[2] end
+        end
+    end
+    return out
+end
+
+local function safe_require(mod)
+    if not mod or not mod:IsA('ModuleScript') then return false, 'missing' end
+    local ok, r = pcall(require, mod)
+    if ok then return true, r end
+    if getthreadidentity and setthreadidentity then
+        local oki, prev = pcall(getthreadidentity)
+        if oki and type(prev) == 'number' and prev < 7 then
+            pcall(setthreadidentity, 8)
+            local ok2, r2 = pcall(require, mod)
+            pcall(setthreadidentity, prev)
+            if ok2 then return true, r2 end
+        end
+    end
+    return false, tostring(r)
+end
+
+local function is_u5(t)
+    if type(t) ~= 'table' then return false end
+    local seq = read_box(rawget(t, 1))
+    local k1 = read_box(rawget(t, 3))
+    local k2 = read_box(rawget(t, 4))
+    local rm = read_box(rawget(t, 13))
+    return type(seq) == 'number' and type(rawget(t, 2)) == 'function'
+        and is_buffer(k1) and is_buffer(k2)
+        and type(rawget(t, 5)) == 'function' and type(rawget(t, 6)) == 'function'
+        and type(rawget(t, 7)) == 'function' and type(rawget(t, 8)) == 'function'
+        and type(rawget(t, 9)) == 'function'
+        and type_of_safe(rm) == 'Instance' and rm:IsA('RemoteEvent')
+end
+
+local function find_u5(fn)
+    if type(fn) ~= 'function' then return nil, nil, 'no_fn' end
+    local ups = get_upvalues(fn)
+    if is_u5(ups[31]) then return ups[31], 31, 'slot31' end
+    for s, v in pairs(ups) do if is_u5(v) then return v, s, 'scan' end end
+    return nil, nil, 'not_found'
+end
+
+local function find_top(req)
+    if type(req) ~= 'function' then return nil, nil, 'no_req', nil, nil, 'nf' end
+    local ups = get_upvalues(req)
+    local p = ups[31]
+    if type(p) == 'table' and type(rawget(p, 5)) == 'function' then
+        local u5, s, m = find_u5(rawget(p, 5))
+        if u5 then return p, 31, 'slot31', u5, s, m end
+    end
+    for s, v in pairs(ups) do
+        if type(v) == 'table' and type(rawget(v, 5)) == 'function' then
+            local u5, s2, m = find_u5(rawget(v, 5))
+            if u5 then return v, s, 'scan', u5, s2, m end
+        end
+    end
+    return nil, nil, 'nf', nil, nil, 'nf'
+end
+
+local function find_swords_controller()
+    local c = Services.ReplicatedStorage:FindFirstChild('Controllers')
+    if not c then return nil end
+    for _, ch in ipairs(c:GetChildren()) do
+        if string.match(ch.Name, '^SwordsController') then return ch end
+    end
+    return nil
+end
+
+local cached_refs = nil
+local function resolve_refs(force)
+    if not force and cached_refs then
+        local c = cached_refs
+        if c.u5_31 and c.pryMod and c.pryMod.Parent then return c end
+    end
+    local sc = find_swords_controller()
+    local pry = if sc then sc:FindFirstChild('PRY') else nil
+    local refs = { swordsController = sc, pryMod = pry }
+    if not pry or not pry:IsA('ModuleScript') then refs.err = 'PRY not found'; return refs end
+    local ok, req = safe_require(pry)
+    if not ok or type(req) ~= 'function' then refs.err = 'require failed'; return refs end
+    local top, ts, tf, u5, us, uf = find_top(req)
+    if not u5 then refs.err = 'u5 not found'; return refs end
+    refs.u5_31 = u5
+    if type(u5) == 'table' then
+        refs.boxSeq = rawget(u5, 1)
+        refs.xorBuf = rawget(u5, 2)
+        refs.boxK1 = rawget(u5, 3)
+        refs.boxK2 = rawget(u5, 4)
+        refs.serializeArgs = rawget(u5, 5)
+        refs.toBase32 = rawget(u5, 6)
+        refs.blake2sMac = rawget(u5, 7)
+        refs.fmtMsg = rawget(u5, 8)
+        refs.randBuf = rawget(u5, 9)
+        refs.reorder = rawget(u5, 10)
+        refs.remoteBox = rawget(u5, 13)
+    end
+    cached_refs = refs
+    return refs
+end
+
+local cached_ball2 = nil
+local function uses_ball2()
+    if cached_ball2 ~= nil then return cached_ball2 end
+    local sh = Services.ReplicatedStorage:FindFirstChild('Shared')
+    local m = if sh then sh:FindFirstChild('UseBall2') else nil
+    if not m then cached_ball2 = false; return false end
+    local ok, r = safe_require(m)
+    if not ok then cached_ball2 = false; return false end
+    if type(r) == 'function' then local okc, f = pcall(r); cached_ball2 = okc and f == true; return cached_ball2 end
+    if type(r) == 'boolean' then cached_ball2 = r; return r end
+    if type(r) == 'table' and type(r.Enabled) == 'boolean' then cached_ball2 = r.Enabled; return r.Enabled end
+    cached_ball2 = false
+    return false
+end
+
+local function pack_header(fn, seq, ts, mac, ser)
+    local fb = { seq, mac, ser, ts }
+    if type(fn) ~= 'function' then return fb, 4 end
+    local p = pack_(pcall(fn, seq, ts, mac, ser))
+    if p[1] ~= true then return fb, 4 end
+    local n = (p.n or #p) - 1
+    local tn = 0
+    for i = n, 1, -1 do if p[i + 1] ~= nil then tn = i; break end end
+    if tn <= 0 then return fb, 4 end
+    local out = table.create(tn)
+    for i = 1, tn do out[i] = p[i + 1] end
+    return out, tn
+end
+
+local function collect_targets(cam)
+    local t, c = {}, 0
+    local af = Services.Workspace:FindFirstChild('Alive')
+    if not af or not cam then return t, c end
+    for _, ch in ipairs(af:GetChildren()) do
+        if ch:IsA('Model') then
+            local hrp = ch:FindFirstChild('HumanoidRootPart')
+            if hrp and hrp:IsA('BasePart') then
+                local ok, sp = pcall(function() return cam:WorldToScreenPoint(hrp.Position) end)
+                if ok and type_of_safe(sp) == 'Vector3' then t[ch.Name] = sp; c += 1 end
+            end
+        end
+    end
+    return t, c
+end
+
+local cached_refs_final = nil
+local cached_job_id = nil
+local lastTargetsTime = 0
+local cachedTargets = nil
+
+local function parry_execute(opts)
+    if cached_refs_final and cached_job_id == game.JobId then
+    else
+        cached_refs_final = resolve_refs(true)
+        cached_job_id = game.JobId
+    end
+    local refs = cached_refs_final
+    if not refs or not refs.u5_31 then
+        return { ok = false, error = tostring(refs and refs.err or 'refs not found') }
+    end
+    local bseq, bxor = refs.boxSeq, refs.xorBuf
+    local bk1, bk2 = refs.boxK1, refs.boxK2
+    local ser_fn, b32 = refs.serializeArgs, refs.toBase32
+    local mac_fn, fmt, rnd = refs.blake2sMac, refs.fmtMsg, refs.randBuf
+    local _, si = read_box(bseq)
+    local k1, k1i = read_box(bk1)
+    local k2, k2i = read_box(bk2)
+    local rmr = read_box(refs.remoteBox)
+    if type(bseq) ~= 'table' or type(bk1) ~= 'table' or type(bk2) ~= 'table'
+        or not is_buffer(k1) or not is_buffer(k2)
+        or type(bxor) ~= 'function' or type(ser_fn) ~= 'function'
+        or type(b32) ~= 'function' or type(mac_fn) ~= 'function'
+        or type(fmt) ~= 'function' or type(rnd) ~= 'function'
+        or type_of_safe(rmr) ~= 'Instance' or not rmr:IsA('RemoteEvent') then
+        return { ok = false, error = 'incomplete refs' }
+    end
+    local remote = rmr :: RemoteEvent
+    local cam = Services.Workspace.CurrentCamera
+    local cam_cf = if cam then cam.CFrame else CFrame.identity
+    local mv = { 0, 0 }
+    if cam then local vp = cam.ViewportSize; mv = { vp.X * 0.5, vp.Y * 0.5 } end
+    
+    local p_args, p_n
+    if uses_ball2() then
+        p_args = { cam_cf, cam_cf, false }; p_n = 3
+    else
+        local now = os.clock()
+        if now - lastTargetsTime > 0.5 or not cachedTargets then
+            cachedTargets = collect_targets(cam)
+            lastTargetsTime = now
+        end
+        p_args = { 0.5, cam_cf, cachedTargets, mv, false }; p_n = 5
+    end
+    local ok, kr = pcall(bxor, k1, k2)
+    if not ok or not is_buffer(kr) then return { ok = false, error = 'xor' } end
+    local key32 = kr
+    local prev = tonumber(rawget(bseq, si or 4)) or 0
+    local nseq = prev + 1
+    local ts = math.floor(Services.Workspace:GetServerTimeNow() * 100)
+    local oks, ser = pcall(ser_fn, unpack_(p_args, 1, p_n))
+    if not oks or type(ser) ~= 'string' then return { ok = false, error = 'ser' } end
+    local okm, msg = pcall(fmt, nseq, ts, 'OK', ser)
+    if not okm or type(msg) ~= 'string' then return { ok = false, error = 'fmt' } end
+    local okd, dig = pcall(mac_fn, key32, msg)
+    if not okd or not is_buffer(dig) then return { ok = false, error = 'mac' } end
+    local okb, mac = pcall(b32, dig)
+    if not okb or type(mac) ~= 'string' then return { ok = false, error = 'b32' } end
+    local okr, rr = pcall(rnd, 32)
+    if not okr or not is_buffer(rr) then return { ok = false, error = 'rnd' } end
+    local okn, kn = pcall(bxor, key32, rr)
+    if not okn or not is_buffer(kn) then return { ok = false, error = 'rot' } end
+    local h_args, h_n = pack_header(refs.reorder, nseq, ts, mac, ser)
+    local total = h_n + p_n
+    local fa = table.create(total)
+    for i = 1, h_n do fa[i] = h_args[i] end
+    for i = 1, p_n do fa[h_n + i] = p_args[i] end
+    local fok, ferr = pcall(function() remote:FireServer(unpack_(fa, 1, total)) end)
+    if fok then
+        rawset(bseq, si or 4, nseq)
+        rawset(bk1, k1i or 4, kn)
+        rawset(bk2, k2i or 4, rr)
+        return { ok = true, seq = nseq }
+    end
+    return { ok = false, error = tostring(ferr) }
+end
+
+getgenv().R1pkaRemote = {
+    Parry = parry_execute,
+    Resolve = resolve_refs,
+    Extract = function()
+        local refs = resolve_refs(true)
+        return { refs = refs, ok = refs.u5_31 ~= nil, err = refs.err }
+    end,
+}
+
+cached_refs_final = resolve_refs(true)
+cached_job_id = game.JobId
+if cached_refs_final and cached_refs_final.u5_31 then
+    parry_execute({ reason = 'WarmUp' })
+    print("[R1pka] Warm-up complete")
+end
+print("[R1pka] Remote embedded. API: getgenv().R1pkaRemote")
+local screen = new("ScreenGui", { Name = "R1pkaMacroUI", ResetOnSpawn = false, DisplayOrder = 9999 }, pg)
+
+local main = new("Frame", {
+    Size = UDim2.new(0, 420, 0, 560),
+    Position = UDim2.new(0.5, -210, 0.5, -280),
+    BackgroundColor3 = C_BG, BorderSizePixel = 0, Active = true, ClipsDescendants = true
+}, screen)
+new("UICorner", { CornerRadius = UDim.new(0, 20) }, main)
+
+local mainStroke = new("UIStroke", { Color = C_ACCENT, Thickness = 1, Transparency = 0.5 }, main)
+local mainGlow = new("UIStroke", { Color = C_ACCENT, Thickness = 4, Transparency = 0.85, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, main)
+
+local header = new("Frame", { Size = UDim2.new(1, 0, 0, 70), BackgroundColor3 = C_CARD, BorderSizePixel = 0 }, main)
+new("UICorner", { CornerRadius = UDim.new(0, 20) }, header)
+new("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, C_ACCENT),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(50, 50, 70))
+    }),
+    Rotation = 45,
+    Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.85),
+        NumberSequenceKeypoint.new(1, 1)
+    })
+}, header)
+new("Frame", { Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1), BackgroundColor3 = Color3.fromRGB(60, 60, 80), BorderSizePixel = 0 }, header)
+
+new("TextLabel", { Size = UDim2.new(1, -80, 0, 24), Position = UDim2.fromOffset(20, 15), BackgroundTransparency = 1, Text = "R1PKA MACRO", TextColor3 = C_TEXT, Font = Enum.Font.GothamBold, TextSize = 18, TextXAlignment = Enum.TextXAlignment.Left }, header)
+new("TextLabel", { Size = UDim2.new(1, -80, 0, 14), Position = UDim2.fromOffset(20, 38), BackgroundTransparency = 1, Text = "REMOTE APM V10", TextColor3 = C_MUTED, Font = Enum.Font.GothamMedium, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left }, header)
+
+local settingsBtn = new("TextButton", {
+    Size = UDim2.new(0, 28, 0, 28), Position = UDim2.new(1, -76, 0, 21),
+    BackgroundColor3 = C_FIELD, Text = "⚙", TextColor3 = C_TEXT,
+    Font = Enum.Font.GothamBold, TextSize = 14, AutoButtonColor = false
+}, header)
+new("UICorner", { CornerRadius = UDim.new(0, 8) }, settingsBtn)
+
+local closeBtn = new("TextButton", {
+    Size = UDim2.new(0, 28, 0, 28), Position = UDim2.new(1, -38, 0, 21),
+    BackgroundColor3 = C_FIELD, Text = "✕", TextColor3 = C_TEXT,
+    Font = Enum.Font.GothamBold, TextSize = 12, AutoButtonColor = false
+}, header)
+new("UICorner", { CornerRadius = UDim.new(0, 8) }, closeBtn)
+
+local statusBox = new("Frame", { Size = UDim2.new(1, -40, 0, 90), Position = UDim2.fromOffset(20, 90), BackgroundColor3 = C_CARD, BorderSizePixel = 0 }, main)
+new("UICorner", { CornerRadius = UDim.new(0, 12) }, statusBox)
+
+local statusDot = new("Frame", { Size = UDim2.fromOffset(8, 8), Position = UDim2.fromOffset(16, 16), BackgroundColor3 = C_MUTED }, statusBox)
+new("UICorner", { CornerRadius = UDim.new(1, 0) }, statusDot)
+local statusTxt = new("TextLabel", { Size = UDim2.new(0, 200, 0, 16), Position = UDim2.fromOffset(32, 12), BackgroundTransparency = 1, Text = "IDLE", TextColor3 = C_MUTED, Font = Enum.Font.GothamBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left }, statusBox)
+
+local kpsLabel = new("TextLabel", { Size = UDim2.new(0, 100, 0, 40), Position = UDim2.fromOffset(16, 36), BackgroundTransparency = 1, Text = "0", TextColor3 = C_TEXT, Font = Enum.Font.GothamBold, TextSize = 36, TextXAlignment = Enum.TextXAlignment.Left }, statusBox)
+new("TextLabel", { Size = UDim2.new(0, 100, 0, 14), Position = UDim2.fromOffset(100, 54), BackgroundTransparency = 1, Text = "PARRY/SEC", TextColor3 = C_MUTED, Font = Enum.Font.GothamMedium, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left }, statusBox)
+
+local countLabel = new("TextLabel", { Size = UDim2.new(0, 100, 0, 14), Position = UDim2.new(1, -110, 0, 40), BackgroundTransparency = 1, Text = "TOTAL: 0", TextColor3 = C_MUTED, Font = Enum.Font.GothamMedium, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Right }, statusBox)
+
+local configF = new("Frame", { Size = UDim2.new(1, -40, 0, 220), Position = UDim2.fromOffset(20, 196), BackgroundTransparency = 1 }, main)
+new("TextLabel", { Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1, Text = "MACRO SETTINGS", TextColor3 = C_MUTED, Font = Enum.Font.GothamBold, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left }, configF)
+
+local function makeRow(txt, y, def)
+    new("TextLabel", { Size = UDim2.new(0.5, 0, 0, 36), Position = UDim2.fromOffset(0, y), BackgroundTransparency = 1, Text = txt, TextColor3 = C_MUTED, Font = Enum.Font.GothamMedium, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left }, configF)
+    local box = new("TextButton", { Size = UDim2.new(0.5, 0, 0, 36), Position = UDim2.new(0.5, 0, 0, y), BackgroundColor3 = C_FIELD, Text = def, TextColor3 = C_TEXT, Font = Enum.Font.GothamBold, TextSize = 13, AutoButtonColor = false }, configF)
+    new("UICorner", { CornerRadius = UDim.new(0, 8) }, box)
+    return box
+end
+
+local rateBox = makeRow("Rate (1-100)", 24, "50")
+local jitterBox = makeRow("Jitter (%)", 64, "30")
+local maxBox = makeRow("Max/sec (1-100)", 104, "100")
+local keyBox = makeRow("Toggle Key", 144, "Q")
+
+local btnMain = new("TextButton", { Size = UDim2.new(1, -40, 0, 54), Position = UDim2.new(0, 20, 1, -74), BackgroundColor3 = C_ACCENT, Text = "START", TextColor3 = Color3.fromRGB(255, 255, 255), Font = Enum.Font.GothamBold, TextSize = 15, AutoButtonColor = false }, main)
+new("UICorner", { CornerRadius = UDim.new(0, 12) }, btnMain)
+local miniScreen = new("ScreenGui", { Name = "R1pkaMiniUI", ResetOnSpawn = false, DisplayOrder = 10001 }, pg)
+
+local mini = new("Frame", {
+    Size = UDim2.new(0, 170, 0, 64),
+    Position = UDim2.new(0, 20, 1, -84),
+    BackgroundColor3 = C_CARD,
+    BorderSizePixel = 0,
+    Visible = true,
+    Active = true,
+    ClipsDescendants = true
+}, miniScreen)
+new("UICorner", { CornerRadius = UDim.new(0, 14) }, mini)
+local miniStroke = new("UIStroke", { Color = C_ACCENT, Thickness = 1, Transparency = 0.3 }, mini)
+
+local miniDot = new("Frame", {
+    Size = UDim2.fromOffset(8, 8),
+    Position = UDim2.fromOffset(12, 12),
+    BackgroundColor3 = C_ACCENT,
+    BorderSizePixel = 0
+}, mini)
+new("UICorner", { CornerRadius = UDim.new(1, 0) }, miniDot)
+
+local miniTitle = new("TextLabel", {
+    Size = UDim2.new(1, -34, 0, 14),
+    Position = UDim2.fromOffset(26, 8),
+    BackgroundTransparency = 1,
+    Text = "R1pka Apm",
+    TextColor3 = C_TEXT,
+    Font = Enum.Font.GothamBold,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left
+}, mini)
+
+local miniKps = new("TextLabel", {
+    Size = UDim2.new(0, 70, 0, 22),
+    Position = UDim2.fromOffset(12, 28),
+    BackgroundTransparency = 1,
+    Text = "0 CPS",
+    TextColor3 = C_ACCENT,
+    Font = Enum.Font.GothamBold,
+    TextSize = 14,
+    TextXAlignment = Enum.TextXAlignment.Left
+}, mini)
+
+local miniTotal = new("TextLabel", {
+    Size = UDim2.new(0, 70, 0, 14),
+    Position = UDim2.new(1, -82, 0, 34),
+    BackgroundTransparency = 1,
+    Text = "TOTAL: 0",
+    TextColor3 = C_MUTED,
+    Font = Enum.Font.GothamMedium,
+    TextSize = 9,
+    TextXAlignment = Enum.TextXAlignment.Right
+}, mini)
+
+local miniStatus = new("TextLabel", {
+    Size = UDim2.new(0, 70, 0, 14),
+    Position = UDim2.new(0, 12, 1, -22),
+    BackgroundTransparency = 1,
+    Text = "IDLE",
+    TextColor3 = C_MUTED,
+    Font = Enum.Font.GothamMedium,
+    TextSize = 9,
+    TextXAlignment = Enum.TextXAlignment.Left
+}, mini)
+local enabled = false
+local rate = 50
+local jitter = 0.3
+local maxPerSec = 100
+local totalParries = 0
+local parriesThisSecond = 0
+local lastSecondTime = os.clock()
+local macroConn = nil
+local lastParryTime = 0
+local accumulator = 0
+local toggleKey = Enum.KeyCode.Q
+local errorCount = 0
+local MAX_ERRORS = 5
+local minimized = false
+local isAnimating = false
+
+local function doParry()
+    local res = parry_execute({ reason = 'R1pkaMacro' })
+    if res and res.ok then
+        totalParries = totalParries + 1
+        parriesThisSecond = parriesThisSecond + 1
+        errorCount = 0
+    else
+        errorCount = errorCount + 1
+        if errorCount >= MAX_ERRORS then
+            statusTxt.Text = "ERROR: " .. tostring(res and res.error or "?")
+            statusTxt.TextColor3 = C_RED
+            if stopMacro then stopMacro() end
+        end
+    end
+end
+
+local function onHeartbeat()
+    if not enabled then return end
+    local now = os.clock()
+    local dt = now - lastSecondTime
+    accumulator = accumulator + dt
+    local interval = 1 / rate
+    if accumulator < interval then return end
+    accumulator = accumulator - interval
+    doParry()
+end
+
+function stopMacro()
+    if not enabled then return end
+    enabled = false
+    btnMain.Text = "START"
+    btnMain.BackgroundColor3 = C_ACCENT
+    statusTxt.Text = "IDLE"
+    statusTxt.TextColor3 = C_MUTED
+    statusDot.BackgroundColor3 = C_MUTED
+    if mainStroke then mainStroke.Transparency = 0.5 end
+    if mainGlow then mainGlow.Transparency = 0.85 end
+    if miniDot then miniDot.BackgroundColor3 = C_ACCENT end
+    kpsLabel.Text = "0"
+    miniKps.Text = "0 CPS"
+    miniStatus.Text = "IDLE"
+    if macroConn then macroConn:Disconnect(); macroConn = nil end
+    print("[R1pka Macro] STOPPED total=" .. totalParries)
+end
+
+local function startMacro()
+    if enabled then return end
+    enabled = true
+    lastParryTime = 0
+    accumulator = 0
+    lastSecondTime = os.clock()
+    errorCount = 0
+    btnMain.Text = "STOP"
+    btnMain.BackgroundColor3 = C_RED
+    statusTxt.Text = "RUNNING"
+    statusTxt.TextColor3 = C_GREEN
+    statusDot.BackgroundColor3 = C_GREEN
+    if mainStroke then mainStroke.Transparency = 0.3 end
+    if mainGlow then mainGlow.Transparency = 0.6 end
+    if miniDot then miniDot.BackgroundColor3 = C_GREEN end
+    miniStatus.Text = "RUNNING"
+    macroConn = RunService.Heartbeat:Connect(onHeartbeat)
+    print("[R1pka Macro] STARTED rate=" .. rate .. " jitter=" .. jitter .. " max=" .. maxPerSec .. " key=" .. toggleKey.Name)
+end
+
+btnMain.MouseButton1Click:Connect(function()
+    if enabled then stopMacro() else startMacro() end
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+    pcall(stopMacro)
+    if macroConn then macroConn:Disconnect() end
+    if screen then screen:Destroy() end
+    if miniScreen then miniScreen:Destroy() end
+    if colorScreen then colorScreen:Destroy() end
+end)
+
+rateBox.MouseButton1Click:Connect(function()
+    rate = rate >= 100 and 1 or (rate + 10)
+    rateBox.Text = tostring(rate)
+end)
+
+jitterBox.MouseButton1Click:Connect(function()
+    jitter = jitter >= 0.8 and 0 or (jitter + 0.1)
+    jitterBox.Text = tostring(math.floor(jitter * 100))
+end)
+
+maxBox.MouseButton1Click:Connect(function()
+    maxPerSec = maxPerSec >= 100 and 10 or (maxPerSec + 10)
+    maxBox.Text = tostring(maxPerSec)
+end)
+
+local toggleKeys = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.T, Enum.KeyCode.F, Enum.KeyCode.G, Enum.KeyCode.C, Enum.KeyCode.V }
+local toggleIdx = 1
+keyBox.MouseButton1Click:Connect(function()
+    toggleIdx = toggleIdx % #toggleKeys + 1
+    toggleKey = toggleKeys[toggleIdx]
+    keyBox.Text = toggleKey.Name
+end)
+
+UIS.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == toggleKey then
+        if enabled then stopMacro() else startMacro() end
+    end
+end)
+local colorScreen = new("ScreenGui", { Name = "R1pkaColorPicker", ResetOnSpawn = false, DisplayOrder = 10000 }, pg)
+
+local colorMain = new("Frame", {
+    Size = UDim2.new(0, 400, 0, 260),
+    Position = UDim2.new(0.5, -200, 0.5, -130),
+    BackgroundColor3 = C_BG,
+    BorderSizePixel = 0,
+    Visible = false,
+    Active = true
+}, colorScreen)
+new("UICorner", { CornerRadius = UDim.new(0, 16) }, colorMain)
+local colorStroke = new("UIStroke", { Color = C_ACCENT, Thickness = 1 }, colorMain)
+
+local colorHeader = new("Frame", { Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = C_CARD, BorderSizePixel = 0 }, colorMain)
+new("UICorner", { CornerRadius = UDim.new(0, 16) }, colorHeader)
+new("TextLabel", { Size = UDim2.new(1, -20, 0, 20), Position = UDim2.fromOffset(14, 12), BackgroundTransparency = 1, Text = "COLOR PICKER", TextColor3 = C_TEXT, Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left }, colorHeader)
+
+local colorCloseBtn = new("TextButton", {
+    Size = UDim2.new(0, 24, 0, 24), Position = UDim2.new(1, -32, 0, 10),
+    BackgroundColor3 = C_FIELD, Text = "✕", TextColor3 = C_TEXT,
+    Font = Enum.Font.GothamBold, TextSize = 10, AutoButtonColor = false
+}, colorHeader)
+new("UICorner", { CornerRadius = UDim.new(0, 6) }, colorCloseBtn)
+
+local colorGrid = new("Frame", { Size = UDim2.new(1, -28, 0, 196), Position = UDim2.fromOffset(14, 52), BackgroundTransparency = 1 }, colorMain)
+
+local colorSquares = {}
+for i, c in ipairs(ACCENT_COLORS) do
+    local row = math.floor((i - 1) / 6)
+    local col = (i - 1) % 6
+    local sq = new("TextButton", {
+        Size = UDim2.new(0, 56, 0, 56),
+        Position = UDim2.fromOffset(col * 62, row * 62),
+        BackgroundColor3 = c.color,
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false,
+    }, colorGrid)
+    new("UICorner", { CornerRadius = UDim.new(0, 8) }, sq)
+    local stroke = new("UIStroke", { Color = Color3.fromRGB(60, 60, 80), Thickness = 2 }, sq)
+    local check = new("TextLabel", {
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = "",
+        TextColor3 = Color3.fromRGB(255, 255, 255),
+        Font = Enum.Font.GothamBold,
+        TextSize = 24,
+    }, sq)
+    colorSquares[i] = { btn = sq, stroke = stroke, color = c.color, check = check }
+    
+    sq.MouseButton1Click:Connect(function()
+        currentAccent = i
+        C_ACCENT = c.color
+        for j, cs in ipairs(colorSquares) do
+            if j == i then
+                cs.stroke.Color = Color3.fromRGB(255, 255, 255)
+                cs.stroke.Thickness = 3
+                cs.check.Text = "✓"
+            else
+                cs.stroke.Color = Color3.fromRGB(60, 60, 80)
+                cs.stroke.Thickness = 2
+                cs.check.Text = ""
+            end
+        end
+        btnMain.BackgroundColor3 = C_ACCENT
+        statusDot.BackgroundColor3 = enabled and C_GREEN or C_MUTED
+        colorStroke.Color = C_ACCENT
+        if mainStroke then mainStroke.Color = C_ACCENT end
+        if mainGlow then mainGlow.Color = C_ACCENT end
+        if miniDot then miniDot.BackgroundColor3 = enabled and C_GREEN or C_ACCENT end
+        print("[R1pka Macro] Accent changed to " .. c.name)
+    end)
+end
+
+for j, cs in ipairs(colorSquares) do
+    if j == currentAccent then
+        cs.stroke.Color = Color3.fromRGB(255, 255, 255)
+        cs.stroke.Thickness = 3
+        cs.check.Text = "✓"
+    end
+end
+
+settingsBtn.MouseButton1Click:Connect(function()
+    colorMain.Visible = not colorMain.Visible
+end)
+colorCloseBtn.MouseButton1Click:Connect(function()
+    colorMain.Visible = false
+end)
+
+local cDrag, cDragInput, cDragStart, cStartPos
+colorHeader.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        cDrag = true; cDragStart = input.Position; cStartPos = colorMain.Position
+        input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then cDrag = false end end)
+    end
+end)
+UIS.InputChanged:Connect(function(input)
+    if input == cDragInput and cDrag then
+        local delta = input.Position - cDragStart
+        colorMain.Position = UDim2.new(cStartPos.X.Scale, cStartPos.X.Offset + delta.X, cStartPos.Y.Scale, cStartPos.Y.Offset + delta.Y)
+    end
+end)
+colorHeader.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then cDragInput = input end
+end)
+local miniMorph = false
+
+local function setMinimized(state)
+    if isAnimating then return end
+    isAnimating = true
+    miniMorph = state
+    local tweenInfo = TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    
+    if state then
+        colorMain.Visible = false
+        local tween = TweenService:Create(main, tweenInfo, {
+            Size = UDim2.new(0, 0, 0, 0),
+            Position = UDim2.new(0.5, 0, 0.5, 0)
+        })
+        tween:Play()
+        tween.Completed:Connect(function()
+            main.Visible = false
+            mini.Visible = true
+            mini.Size = UDim2.new(0, 0, 0, 0)
+            mini.Position = UDim2.new(0, 20, 1, -84)
+            local t2 = TweenService:Create(mini, tweenInfo, {
+                Size = UDim2.new(0, 170, 0, 64)
+            })
+            t2:Play()
+            t2.Completed:Connect(function()
+                isAnimating = false
+            end)
+        end)
+    else
+        local tween = TweenService:Create(mini, tweenInfo, {
+            Size = UDim2.new(0, 0, 0, 0)
+        })
+        tween:Play()
+        tween.Completed:Connect(function()
+            mini.Visible = false
+            main.Visible = true
+            main.Size = UDim2.new(0, 0, 0, 0)
+            main.Position = UDim2.new(0.5, 0, 0.5, 0)
+            local t2 = TweenService:Create(main, tweenInfo, {
+                Size = UDim2.new(0, 420, 0, 560),
+                Position = UDim2.new(0.5, -210, 0.5, -280)
+            })
+            t2:Play()
+            t2.Completed:Connect(function()
+                isAnimating = false
+            end)
+        end)
+    end
+end
+
+UIS.InputBegan:Connect(function(input, gp)
+    if input.KeyCode == Enum.KeyCode.RightShift or input.KeyCode == Enum.KeyCode.Insert then
+        setMinimized(not miniMorph)
+    end
+end)
+
+CAS:BindAction("R1pkaMinimize", function(actionName, inputState, inputObject)
+    if inputState ~= Enum.UserInputState.Begin then return end
+    setMinimized(not miniMorph)
+    return Enum.ContextActionResult.Sink
+end, false, Enum.KeyCode.RightShift, Enum.KeyCode.Insert)
+task.spawn(function()
+    while miniScreen.Parent do
+        if enabled then
+            miniKps.Text = tostring(parriesThisSecond) .. " CPS"
+            miniTotal.Text = "TOTAL: " .. tostring(totalParries)
+            miniStatus.Text = "RUNNING"
+            miniStatus.TextColor3 = C_GREEN
+        else
+            miniKps.Text = "0 CPS"
+            miniTotal.Text = "TOTAL: " .. tostring(totalParries)
+            miniStatus.Text = "IDLE"
+            miniStatus.TextColor3 = C_MUTED
+        end
+        task.wait(0.2)
+    end
+end)
+
+print("[R1pka Macro] V10 UI Ready. Toggle key: " .. toggleKey.Name .. " | RightShift/Insert = smooth mini morph")
